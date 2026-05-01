@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Game Backend Programming Assessment - Brotato Battle Server</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 40px 30px;
+            background: #fff;
+        }
+
+        h1 {
+            font-size: 2em;
+            color: #1a1a2e;
+            border-bottom: 3px solid #16213e;
+            padding-bottom: 10px;
+            margin-bottom: 30px;
+        }
+
+        h2 {
+            font-size: 1.5em;
+            color: #16213e;
+            margin-top: 50px;
+            margin-bottom: 20px;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #e94560;
+        }
+
+        h3 {
+            font-size: 1.2em;
+            color: #0f3460;
+            margin-top: 25px;
+            margin-bottom: 12px;
+        }
+
+        p {
+            margin-bottom: 12px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+            font-size: 0.9em;
+        }
+
+        th,
+        td {
+            border: 1px solid #ddd;
+            padding: 10px 12px;
+            text-align: left;
+        }
+
+        th {
+            background: #16213e;
+            color: white;
+            font-weight: 600;
+        }
+
+        tr:nth-child(even) {
+            background: #f8f9fa;
+        }
+
+        tr:hover {
+            background: #e8f4f8;
+        }
+
+        code {
+            background: #f4f4f4;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 0.9em;
+            font-family: 'Consolas', monospace;
+        }
+
+        pre {
+            background: #1a1a2e;
+            color: #e0e0e0;
+            padding: 15px 20px;
+            border-radius: 8px;
+            overflow-x: auto;
+            margin: 15px 0;
+            font-size: 0.85em;
+        }
+
+        .mermaid {
+            display: flex;
+            justify-content: center;
+            margin: 20px 0;
+            background: #fafbfc;
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #e1e4e8;
+        }
+
+        .mermaid svg {
+            max-width: 100% !important;
+            height: auto !important;
+        }
+
+        .highlight {
+            background: #e8f5e9;
+            border-left: 4px solid #4caf50;
+            padding: 12px 16px;
+            margin: 15px 0;
+            border-radius: 0 6px 6px 0;
+        }
+
+        .section-divider {
+            border: none;
+            height: 2px;
+            background: linear-gradient(to right, #e94560, transparent);
+            margin: 40px 0;
+        }
+
+        .page-break {
+            page-break-before: always;
+        }
+
+        @media print {
+            body {
+                padding: 20px;
+                font-size: 11pt;
+                max-width: 100%;
+            }
+
+            h2 {
+                page-break-before: always;
+            }
+
+            .mermaid {
+                page-break-inside: avoid;
+                background: #fff !important;
+                border: 1px solid #ccc !important;
+                overflow: visible !important;
+            }
+
+            .mermaid svg {
+                max-width: 100% !important;
+                max-height: 700px !important;
+                width: auto !important;
+                height: auto !important;
+                display: block !important;
+                visibility: visible !important;
+            }
+
+            table {
+                page-break-inside: avoid;
+            }
+
+            .page-break {
+                page-break-before: always;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>Game Backend Programming Assessment</h1>
+    <p><strong>Name:</strong> Leonal Robin</p>
+    <p><strong>Project:</strong> Brotato Battle Server - Multiplayer Wave Survival Game Backend</p>
+    <p><strong>Tech Stack:</strong> Node.js + TypeScript | WebSocket (ws) | Redis | Fixed-Timestep Game Loop</p>
+    <p><strong>Max Players Per Room:</strong> 20</p>
+
+    <hr class="section-divider">
+
+    <!-- ===== SECTION 1: SERVER-CLIENT COMMUNICATION ===== -->
+
+    <h2>1. Server-Client Communication</h2>
+
+    <p>The diagram below shows the complete lifecycle from a client connecting to game over, including the reconnection
+        flow.</p>
+
+    <div class="mermaid">
+        sequenceDiagram
+        participant C as Client
+        participant LB as Load Balancer
+        participant GS as Game Server
+        participant R as Redis
+
+        Note over C,R: JOIN FLOW
+        C->>LB: WebSocket Connect /ws
+        LB->>GS: WS Upgrade (least-connections)
+        GS->>GS: RoomManager.findOrCreateRoom()
+        GS->>R: Store session token (TTL 5min)
+        GS-->>C: room_assigned {roomId, sessionToken, playerId}
+        GS-->>C: player_joined (broadcast to others)
+
+        Note over C,R: WAITING FOR PLAYERS
+        C-->>GS: ping {timestamp}
+        GS-->>C: pong {timestamp, serverTime}
+
+        Note over C,R: COUNTDOWN (2+ players joined)
+        GS-->>C: countdown {seconds: 10}
+        GS-->>C: countdown {seconds: 9}
+        GS-->>C: countdown {seconds: 0}
+
+        Note over C,R: GAME LOOP (20Hz broadcast)
+        loop Every 50ms
+        C->>GS: player_input {dx, dy, seq}
+        GS->>GS: GameLoop.fixedUpdate() at 60Hz
+        GS-->>C: game_state_snapshot {tick, players[], enemies[], projectiles[]}
+        end
+
+        Note over C,R: COMBAT EVENTS (real-time)
+        GS-->>C: entity_hit {targetId, damage, position}
+        GS-->>C: level_up {playerId, newLevel}
+        GS-->>C: player_died {playerId, killedBy}
+        GS-->>C: wave_end {wave, survivingPlayers}
+        GS-->>C: wave_start {wave, enemyCount}
+
+        Note over C,R: GAME OVER
+        GS-->>C: game_over {wave, survivors[], stats[]}
+        GS->>R: Clean up room state
+
+        Note over C,R: RECONNECTION FLOW
+        C->>LB: WebSocket Connect /ws?token=xxx
+        LB->>GS: WS Upgrade (sticky session)
+        GS->>R: Validate session token
+        GS-->>C: reconnect_success {playerId, roomId}
+        GS-->>C: game_state_snapshot (full state catch-up)
+    </div>
+
+    <hr class="section-divider">
+
+    <!-- ===== SECTION 2: MESSAGES CONTRACT ===== -->
+
+    <h2 class="page-break">2. Messages Contract</h2>
+
+    <h3>Client &rarr; Server (3 message types)</h3>
+    <p>Clients send only minimal input. All game logic is server-authoritative.</p>
+
+    <table>
+        <tr>
+            <th>Type</th>
+            <th>Fields</th>
+            <th>Description</th>
+        </tr>
+        <tr>
+            <td><code>player_input</code></td>
+            <td><code>dx</code> (-1 to 1), <code>dy</code> (-1 to 1), <code>seq</code> (int)</td>
+            <td>Movement direction. Sent at 60Hz.</td>
+        </tr>
+        <tr>
+            <td><code>ping</code></td>
+            <td><code>timestamp</code> (ms)</td>
+            <td>Latency measurement & keepalive</td>
+        </tr>
+        <tr>
+            <td><code>reconnect</code></td>
+            <td><code>sessionToken</code> (UUID)</td>
+            <td>Restore session after disconnect</td>
+        </tr>
+    </table>
+
+    <p><strong>Example:</strong></p>
+    <pre>{"type": "player_input", "dx": 0.7, "dy": -0.3, "seq": 142}</pre>
+
+    <h3>Server &rarr; Client (14 message types)</h3>
+
+    <table>
+        <tr>
+            <th>Type</th>
+            <th>Key Fields</th>
+            <th>When Sent</th>
+        </tr>
+        <tr>
+            <td><code>room_assigned</code></td>
+            <td>roomId, sessionToken, playerId</td>
+            <td>On initial connection</td>
+        </tr>
+        <tr>
+            <td><code>game_state_snapshot</code></td>
+            <td>tick, roomState, wave, waveTimer, players[], enemies[], projectiles[]</td>
+            <td>20Hz during gameplay</td>
+        </tr>
+        <tr>
+            <td><code>player_joined</code></td>
+            <td>playerId, playerCount</td>
+            <td>New player joins room</td>
+        </tr>
+        <tr>
+            <td><code>player_left</code></td>
+            <td>playerId, playerCount</td>
+            <td>Player disconnects</td>
+        </tr>
+        <tr>
+            <td><code>countdown</code></td>
+            <td>seconds</td>
+            <td>Each second before game start</td>
+        </tr>
+        <tr>
+            <td><code>wave_start</code></td>
+            <td>wave, enemyCount</td>
+            <td>New wave begins</td>
+        </tr>
+        <tr>
+            <td><code>wave_end</code></td>
+            <td>wave, survivingPlayers</td>
+            <td>Wave cleared/timed out</td>
+        </tr>
+        <tr>
+            <td><code>entity_hit</code></td>
+            <td>targetId, damage, targetHp, position</td>
+            <td>Every damage event</td>
+        </tr>
+        <tr>
+            <td><code>player_died</code></td>
+            <td>playerId, killedBy</td>
+            <td>Player dies</td>
+        </tr>
+        <tr>
+            <td><code>level_up</code></td>
+            <td>playerId, newLevel</td>
+            <td>Player levels up</td>
+        </tr>
+        <tr>
+            <td><code>game_over</code></td>
+            <td>wave, survivors[], stats[]</td>
+            <td>Game ends</td>
+        </tr>
+        <tr>
+            <td><code>pong</code></td>
+            <td>timestamp, serverTime</td>
+            <td>Response to ping</td>
+        </tr>
+        <tr>
+            <td><code>reconnect_success</code></td>
+            <td>playerId, roomId</td>
+            <td>Successful reconnection</td>
+        </tr>
+        <tr>
+            <td><code>error</code></td>
+            <td>code, message</td>
+            <td>Invalid actions</td>
+        </tr>
+    </table>
+
+    <h3>Snapshot Payload Structure</h3>
+    <pre>{
+  "type": "game_state_snapshot",
+  "tick": 4520,
+  "roomState": "playing",
+  "wave": 3,
+  "waveTimer": 18,
+  "players": [
+    {"id": "uuid", "position": {"x": 500, "y": 300}, "hp": 85, "maxHp": 100, "level": 2, "alive": true}
+  ],
+  "enemies": [
+    {"id": "enemy_42", "type": "normal", "position": {"x": 200, "y": 150}, "hp": 20, "maxHp": 30}
+  ],
+  "projectiles": [
+    {"id": "proj_101", "position": {"x": 350, "y": 225}, "ownerId": "uuid"}
+  ]
+}</pre>
+
+    <h3>Bandwidth Estimate</h3>
+    <table>
+        <tr>
+            <th>Direction</th>
+            <th>Rate</th>
+            <th>Avg Size</th>
+            <th>Bandwidth</th>
+        </tr>
+        <tr>
+            <td>Client &rarr; Server</td>
+            <td>60 Hz</td>
+            <td>~50 bytes</td>
+            <td>~3 KB/s</td>
+        </tr>
+        <tr>
+            <td>Server &rarr; Client</td>
+            <td>20 Hz</td>
+            <td>~2.8 KB</td>
+            <td>~56 KB/s</td>
+        </tr>
+        <tr>
+            <td><strong>Total per client</strong></td>
+            <td></td>
+            <td></td>
+            <td><strong>~59 KB/s</strong></td>
+        </tr>
+    </table>
+
+    <hr class="section-divider">
+
+    <!-- ===== SECTION 3: ARCHITECTURE ===== -->
+
+    <h2 class="page-break">3. Server Architecture</h2>
+
+    <h3>System Architecture Diagram</h3>
+
+    <div class="mermaid">
+        graph TB
+        subgraph Clients
+        C1[Client 1]
+        C2[Client 2]
+        CN[Client N]
+        end
+
+        subgraph LB[Load Balancer - Nginx/HAProxy]
+        LBN[Least-Connections<br />+ Sticky Sessions]
+        end
+
+        subgraph Game_Servers[Game Server Cluster]
+        GS1[Game Server 1<br />~25 rooms / 500 players]
+        GS2[Game Server 2<br />~25 rooms / 500 players]
+        GSN[Game Server N<br />~25 rooms / 500 players]
+        end
+
+        subgraph Redis_Cluster[Redis]
+        RS[Sessions & Snapshots<br />Server Registry<br />Pub/Sub]
+        end
+
+        C1 -->|WebSocket| LBN
+        C2 -->|WebSocket| LBN
+        CN -->|WebSocket| LBN
+        LBN -->|WS Upgrade| GS1
+        LBN -->|WS Upgrade| GS2
+        LBN -->|WS Upgrade| GSN
+        GS1 <-->|Snapshots every 5s| RS
+            GS2 <-->|Snapshots every 5s| RS
+                GSN <-->|Snapshots every 5s| RS
+    </div>
+
+    <h3>Room State Machine</h3>
+
+    <div class="mermaid">
+        stateDiagram-v2
+        [*] --> WAITING: Room Created
+        WAITING --> COUNTDOWN: 2+ players joined
+        COUNTDOWN --> PLAYING: Timer reaches 0
+        PLAYING --> WAVE_BREAK: Wave cleared or timed out
+        PLAYING --> GAME_OVER: All players dead
+        WAVE_BREAK --> PLAYING: 5s break ends
+        WAVE_BREAK --> GAME_OVER: Wave 20 completed
+        GAME_OVER --> [*]: Cleanup after 5s
+    </div>
+
+    <h3>Game Loop Architecture</h3>
+
+    <div class="mermaid">
+        graph TD
+        A[setInterval 1ms tick] --> B{Accumulate Frame Time}
+        B --> C{accumulator >= 16.67ms?}
+        C -->|Yes| D[Fixed Update Step - 60Hz]
+        C -->|No| E{networkAccumulator >= 50ms?}
+        D --> D1[1. Update Player Movement]
+        D1 --> D2[2. Update Enemy AI - chase nearest player]
+        D2 --> D3[3. Rebuild Spatial Hash Grid]
+        D3 --> D4[4. Run Combat System - auto-attack + projectiles]
+        D4 --> D5[5. Process Wave Spawning]
+        D5 --> D6[6. Check Wave/Game Completion]
+        D6 --> F[tick++ subtract from accumulator]
+        F --> C
+        E -->|Yes| G[Broadcast game_state_snapshot to all 20 clients]
+        E -->|No| H[Wait for next interval]
+    </div>
+
+    <h3>Why These Choices?</h3>
+
+    <table>
+        <tr>
+            <th>Decision</th>
+            <th>Rationale</th>
+        </tr>
+        <tr>
+            <td><strong>Raw WebSocket (ws library)</strong></td>
+            <td>No Socket.IO overhead. At 20Hz broadcast rate, the ~2KB/connection and event-name resolution overhead of
+                Socket.IO is unnecessary. Raw WS gives predictable, minimal framing.</td>
+        </tr>
+        <tr>
+            <td><strong>Server-authoritative model</strong></td>
+            <td>Clients only send movement direction (dx, dy). All combat, damage, and spawning is computed server-side.
+                This prevents cheating and guarantees a consistent game state for all players.</td>
+        </tr>
+        <tr>
+            <td><strong>60Hz simulation / 20Hz network</strong></td>
+            <td>60Hz ensures smooth physics without tunneling issues. 20Hz network broadcast is the industry standard
+                for action games. Clients use interpolation between snapshots for visual smoothness.</td>
+        </tr>
+        <tr>
+            <td><strong>Fixed-timestep with accumulator</strong></td>
+            <td>Guarantees deterministic simulation regardless of server load spikes. Variable timestep causes speed
+                inconsistencies and physics bugs.</td>
+        </tr>
+        <tr>
+            <td><strong>Spatial hash grid (200-unit cells)</strong></td>
+            <td>O(1) average-case neighbor queries for collision detection. With ~100 entities, brute-force is
+                O(n&sup2;)=10,000 checks per tick. Spatial hashing brings it to ~100 checks.</td>
+        </tr>
+        <tr>
+            <td><strong>Redis for persistence</strong></td>
+            <td>Enables all extras: session tokens for reconnection, state snapshots for crash recovery, and a server
+                registry for horizontal scaling. The server works without Redis (just loses these features).</td>
+        </tr>
+        <tr>
+            <td><strong>Node.js single-threaded</strong></td>
+            <td>No mutex/lock complexity. The event loop naturally handles async I/O (network, Redis) while the game
+                loop runs synchronously. One process handles ~25 rooms without contention.</td>
+        </tr>
+    </table>
+
+    <hr class="section-divider">
+
+    <!-- ===== SECTION 4: PLAYER LIMIT ===== -->
+
+    <h2 class="page-break">4. Why 20 Players Maximum</h2>
+
+    <div class="highlight">
+        <strong>Recommendation: 20 players per room</strong> — the optimal balance of gameplay quality, bandwidth, CPU
+        usage, and scalability.
+    </div>
+
+    <h3>Bandwidth Analysis</h3>
+
+    <table>
+        <tr>
+            <th>Component</th>
+            <th>Count (20 players)</th>
+            <th>Bytes/entity</th>
+            <th>Total/snapshot</th>
+        </tr>
+        <tr>
+            <td>Players</td>
+            <td>20</td>
+            <td>48 B</td>
+            <td>960 B</td>
+        </tr>
+        <tr>
+            <td>Enemies (peak wave)</td>
+            <td>~80</td>
+            <td>44 B</td>
+            <td>3,520 B</td>
+        </tr>
+        <tr>
+            <td>Projectiles (avg)</td>
+            <td>~40</td>
+            <td>28 B</td>
+            <td>1,120 B</td>
+        </tr>
+        <tr>
+            <td>Message overhead</td>
+            <td>-</td>
+            <td>-</td>
+            <td>50 B</td>
+        </tr>
+        <tr style="font-weight:bold">
+            <td>Total per snapshot</td>
+            <td></td>
+            <td></td>
+            <td>~5,650 B</td>
+        </tr>
+    </table>
+
+    <p><strong>Per client:</strong> 5,650 B &times; 20 Hz = <strong>~56 KB/s</strong> (mobile-friendly, works on 4G)</p>
+    <p><strong>Per room outbound:</strong> 56 KB/s &times; 20 = <strong>~1.1 MB/s</strong></p>
+
+    <h3>CPU Budget Per Room (60Hz)</h3>
+
+    <table>
+        <tr>
+            <th>Operation</th>
+            <th>Cost/tick</th>
+        </tr>
+        <tr>
+            <td>Player movement (20 players)</td>
+            <td>~0.01ms</td>
+        </tr>
+        <tr>
+            <td>Enemy AI (80 enemies &times; 20 player targets)</td>
+            <td>~0.1ms</td>
+        </tr>
+        <tr>
+            <td>Spatial grid rebuild (100 entities)</td>
+            <td>~0.05ms</td>
+        </tr>
+        <tr>
+            <td>Combat system (20 weapons &times; 80 enemies)</td>
+            <td>~0.2ms</td>
+        </tr>
+        <tr>
+            <td>Projectile collision (40 &times; 80)</td>
+            <td>~0.1ms</td>
+        </tr>
+        <tr>
+            <td>Wave spawning + state checks</td>
+            <td>~0.1ms</td>
+        </tr>
+        <tr style="font-weight:bold">
+            <td>Total per tick</td>
+            <td>~0.56ms / 16.67ms budget = 3.4%</td>
+        </tr>
+    </table>
+
+    <h3>Scaling Comparison</h3>
+
+    <table>
+        <tr>
+            <th>Players/Room</th>
+            <th>Enemies (peak)</th>
+            <th>BW/client</th>
+            <th>CPU/tick</th>
+            <th>Rooms/server</th>
+            <th>Assessment</th>
+        </tr>
+        <tr>
+            <td>10</td>
+            <td>~45</td>
+            <td>~28 KB/s</td>
+            <td>~0.2ms</td>
+            <td>~50</td>
+            <td>Too sparse, lacks co-op energy</td>
+        </tr>
+        <tr style="background:#e8f5e9;font-weight:bold">
+            <td>20</td>
+            <td>~80</td>
+            <td>~56 KB/s</td>
+            <td>~0.56ms</td>
+            <td>~25</td>
+            <td>Optimal - dense, exciting, scalable</td>
+        </tr>
+        <tr>
+            <td>30</td>
+            <td>~120</td>
+            <td>~95 KB/s</td>
+            <td>~1.1ms</td>
+            <td>~14</td>
+            <td>Bandwidth strain on mobile</td>
+        </tr>
+        <tr>
+            <td>50</td>
+            <td>~200</td>
+            <td>~180 KB/s</td>
+            <td>~3.2ms</td>
+            <td>~5</td>
+            <td>CPU risk, visual clutter</td>
+        </tr>
+    </table>
+
+    <h3>Key Reasons</h3>
+
+    <ol style="padding-left: 20px; margin-top: 10px;">
+        <li style="margin-bottom: 8px;"><strong>Mobile-friendly bandwidth:</strong> 56 KB/s works on any 4G+ connection
+            without packet loss</li>
+        <li style="margin-bottom: 8px;"><strong>Server efficiency:</strong> 25 rooms per process = 500 concurrent
+            players per $5/month server</li>
+        <li style="margin-bottom: 8px;"><strong>Gameplay density:</strong> 2000&times;2000 arena with 20 players feels
+            active — frequent encounters without constant overlap</li>
+        <li style="margin-bottom: 8px;"><strong>Fast recovery:</strong> Room snapshot is ~15-25 KB, restores from Redis
+            in &lt;100ms</li>
+        <li style="margin-bottom: 8px;"><strong>Node.js thread budget:</strong> Single-threaded event loop handles 25
+            rooms at 60Hz comfortably (84% CPU utilization with headroom for I/O)</li>
+        <li style="margin-bottom: 8px;"><strong>Linear scalability:</strong> 10 servers = 5,000 players. 100 servers =
+            50,000 players. No cross-room communication needed.</li>
+    </ol>
+
+    <hr class="section-divider">
+
+    <!-- ===== SECTION 5: EXTRAS ===== -->
+
+    <h2 class="page-break">5. Extras</h2>
+
+    <h3>5.1 Client Reconnection</h3>
+    <ul style="padding-left: 20px;">
+        <li>On connect, server issues a <code>sessionToken</code> (UUID v4) sent in <code>room_assigned</code></li>
+        <li>Token stored in Redis with 5-minute TTL after disconnect</li>
+        <li>Client reconnects via <code>ws://server/ws?token=&lt;sessionToken&gt;</code></li>
+        <li>Server validates, restores player in room, sends full <code>game_state_snapshot</code></li>
+        <li>Player keeps their position, HP, level, kills, and weapons</li>
+    </ul>
+
+    <h3>5.2 Load Balancing</h3>
+    <ul style="padding-left: 20px;">
+        <li><strong>Algorithm:</strong> Least-connections with sticky sessions (IP hash)</li>
+        <li>WebSocket connections remain sticky to the server hosting their room</li>
+        <li>Health endpoint: <code>GET /api/health</code> returns room count + player count</li>
+        <li>New connections routed to server with most available capacity</li>
+    </ul>
+
+    <h3>5.3 Server Recovery</h3>
+    <ul style="padding-left: 20px;">
+        <li>Every 5 seconds, serialize all active room states to Redis</li>
+        <li>On crash + restart: check Redis for rooms previously hosted</li>
+        <li>Load snapshots, rebuild game state, resume game loops</li>
+        <li>Max data loss: 5 seconds (acceptable for wave survival game)</li>
+        <li>Clients auto-reconnect using session tokens</li>
+    </ul>
+
+    <h3>5.4 Horizontal Scaling</h3>
+    <ul style="padding-left: 20px;">
+        <li>Game servers auto-register in Redis: <code>HSET servers {id} {host:port}</code></li>
+        <li>Load balancer discovers new servers via health checks</li>
+        <li>Add servers at runtime — routed to immediately</li>
+        <li>Each server manages rooms independently (no inter-server game state)</li>
+        <li><strong>Scale formula:</strong> N servers = N &times; 25 rooms = N &times; 500 players</li>
+    </ul>
+
+    <hr class="section-divider">
+
+    <p style="text-align: center; color: #666; margin-top: 40px;">
+        <em>Built with Node.js + TypeScript | WebSocket | Redis | Fixed-Timestep Game Loop</em>
+    </p>
+
+    <script>
+        mermaid.initialize({
+            startOnLoad: true,
+            theme: 'default',
+            sequence: { mirrorActors: false, width: 900 },
+            flowchart: { curve: 'basis' }
+        });
+
+        // Wait for all diagrams to render, then show print button
+        mermaid.run().then(() => {
+            // Force all SVGs to be visible and properly sized for print
+            document.querySelectorAll('.mermaid svg').forEach(svg => {
+                svg.style.maxWidth = '100%';
+                svg.style.height = 'auto';
+                svg.setAttribute('width', '100%');
+            });
+
+        });
+    </script>
+
+</body>
+
+</html>
